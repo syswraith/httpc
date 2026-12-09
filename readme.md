@@ -1,0 +1,4 @@
+- [ ] server socket creation
+- [ ] new thread on client connection
+- [ ] send response
+- [ ] 
