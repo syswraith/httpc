@@ -10,8 +10,8 @@ const unsigned int PORT = 8080;
 const unsigned int connections = 10;
 
 // generic error and die function to avoid verbose error handling
-void error_and_die(char *error, bool condition) {
-    if (condition) {
+void error_and_die(char *error, int check) {
+    if (check == -1) {
         perror(error);
         exit(EXIT_FAILURE);
     }
@@ -22,7 +22,7 @@ int main() {
     // actually i want to see what this looks like
     // INADDR_ANY basically is the wildcard ipv4 address
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    error_and_die("Socket creation failed", (server_fd == -1));
+    error_and_die("Socket creation failed", server_fd);
 
     // create a struct and fill out its contents
     // identical to the server_fd
@@ -40,7 +40,7 @@ int main() {
     int bind_status = bind(server_fd,
             (struct sockaddr *) &server_addr,  // cast to generic interface
             sizeof(server_addr));
-    error_and_die("Socket binding failed", (bind_status == -1));
+    error_and_die("Socket binding failed", bind_status);
 
     int status = listen(server_fd, connections);
     error_and_die("Listening failed", (status == -1));
@@ -55,27 +55,36 @@ int main() {
                 (struct sockaddr *) &client_addr,
                 &addr_len);
 
-        error_and_die("Accepting connection failed", (client_fd == -1));
+        error_and_die("Accepting connection failed", client_fd);
 
         char buffer[4096];
 
         ssize_t bytes_received = recv(client_fd, buffer, sizeof(buffer) - 1, 0);
-        error_and_die("Receiving data failed", (bytes_received == -1));
+        error_and_die("Receiving data failed", bytes_received);
 
         buffer[bytes_received] = '\0';
 
         printf("Received request:\n%s\n", buffer);
 
-        const char *response =
-            "HTTP/1.1 200 OK\r\n"
-            "Content-Type: text/html\r\n"
-            "Content-Length: 24\r\n"
-            "Connection: close\r\n"
-            "\r\n"
-            "<h1>womp womp nigga</h1>";
+        char body[256];
+        const char *message = "womp womp nigga";
+        snprintf(body, sizeof(body), "<h1>%s</h1>", message);
+
+        char response[512];
+        snprintf(response, sizeof(response),
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: text/html\r\n"
+                "Content-Length: %zu\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+                "%s",
+                strlen(body),
+                body
+
+                );
 
         ssize_t bytes_sent = send(client_fd, response, strlen(response), 0);
-        error_and_die("Sending response failed", (bytes_sent == -1));
+        error_and_die("Sending response failed", bytes_sent);
 
         close(client_fd);
     }
