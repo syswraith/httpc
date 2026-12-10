@@ -5,16 +5,65 @@
 #include <sys/socket.h>
 #include <stdbool.h>
 #include <netinet/in.h>
+#include <pthread.h>
 
 const unsigned int PORT = 8080;
-const unsigned int connections = 10;
+const unsigned int connections = 100;
 
 // generic error and die function to avoid verbose error handling
-void error_and_die(char *error, int check) {
-    if (check == -1) {
+void error_and_die(char *error) {
         perror(error);
         exit(EXIT_FAILURE);
+}
+
+void *handle_connections(void *args) 
+{
+    int *client_fd_ptr = (int *) args;
+    int client_fd = *client_fd_ptr;
+    free(client_fd_ptr);
+
+    char buffer[4096];
+
+    ssize_t bytes_received = recv(client_fd, buffer, sizeof(buffer) - 1, 0);
+
+    if (bytes_received == -1 || bytes_received == 0) {
+        perror("Data receiving failed");
+        close(client_fd);
+        return NULL;
     }
+        
+
+    buffer[bytes_received] = '\0';
+
+    printf("Received request:\n%s\n", buffer);
+
+    char body[256];
+    const char *message = "womp womp nigga";
+    snprintf(body, sizeof(body), "<h1>%s</h1>", message);
+
+    char response[512];
+    snprintf(response, sizeof(response),
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: text/html\r\n"
+            "Content-Length: %zu\r\n"
+            "Connection: close\r\n"
+            "\r\n"
+            "%s",
+            strlen(body),
+            body
+
+            );
+
+    ssize_t bytes_sent = send(client_fd, response, strlen(response), 0);
+
+    if (bytes_sent == -1) {
+        perror("Sending data failed");
+        close(client_fd);
+        return NULL;
+    }
+
+    close(client_fd);
+    return NULL;
 }
 
 int main() {
@@ -22,7 +71,9 @@ int main() {
     // actually i want to see what this looks like
     // INADDR_ANY basically is the wildcard ipv4 address
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    error_and_die("Socket creation failed", server_fd);
+
+    if (server_fd == -1)
+        error_and_die("Socket creation failed");
 
     // create a struct and fill out its contents
     // identical to the server_fd
@@ -40,10 +91,14 @@ int main() {
     int bind_status = bind(server_fd,
             (struct sockaddr *) &server_addr,  // cast to generic interface
             sizeof(server_addr));
-    error_and_die("Socket binding failed", bind_status);
+
+    if (bind_status == -1)
+        error_and_die("Socket binding failed");
 
     int status = listen(server_fd, connections);
-    error_and_die("Listening failed", (status == -1));
+
+    if (status == -1)
+        error_and_die("Listening failed");
 
     printf("Listening on port %u...\n", PORT);
 
@@ -51,42 +106,34 @@ int main() {
         struct sockaddr_in client_addr;
         socklen_t addr_len = sizeof(client_addr);
 
-        int client_fd = accept(server_fd,
+        int *client_fd = malloc(sizeof(int));
+
+        if (client_fd == NULL)
+            error_and_die("Malloc failed");
+
+        *client_fd = accept(server_fd,
                 (struct sockaddr *) &client_addr,
                 &addr_len);
 
-        error_and_die("Accepting connection failed", client_fd);
+        if (*client_fd == -1) {
+            free(client_fd);
+            error_and_die("Accepting connection failed");
+        }
 
-        char buffer[4096];
+        pthread_t client_thread;
+        int thread_status = pthread_create(&client_thread, NULL, handle_connections, (void *) client_fd);
 
-        ssize_t bytes_received = recv(client_fd, buffer, sizeof(buffer) - 1, 0);
-        error_and_die("Receiving data failed", bytes_received);
+        if (thread_status != 0) {
+            free(client_fd);
+            close(server_fd);
+            error_and_die("Thread creation failed");
+        }
 
-        buffer[bytes_received] = '\0';
-
-        printf("Received request:\n%s\n", buffer);
-
-        char body[256];
-        const char *message = "womp womp nigga";
-        snprintf(body, sizeof(body), "<h1>%s</h1>", message);
-
-        char response[512];
-        snprintf(response, sizeof(response),
-                "HTTP/1.1 200 OK\r\n"
-                "Content-Type: text/html\r\n"
-                "Content-Length: %zu\r\n"
-                "Connection: close\r\n"
-                "\r\n"
-                "%s",
-                strlen(body),
-                body
-
-                );
-
-        ssize_t bytes_sent = send(client_fd, response, strlen(response), 0);
-        error_and_die("Sending response failed", bytes_sent);
-
-        close(client_fd);
+        int detach_status = pthread_detach(client_thread);
+        if (detach_status != 0) {
+            pthread_join(client_thread, NULL);
+            fprintf(stderr, "Thread detaching failed: %s\n", strerror(detach_status));
+        }
     }
 
     close(server_fd);
