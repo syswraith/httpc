@@ -1,4 +1,8 @@
-- [ ] server socket creation
-- [ ] new thread on client connection
-- [ ] send response
-- [ ] 
+# http server in c
+
+- [ ] multithreading needs work
+- [ ] error handling can be better
+- [ ] routing (vtable-like thingy)
+- [ ] parser for incoming requests
+- [ ] incomplete responses
+
