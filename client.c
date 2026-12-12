@@ -30,11 +30,11 @@ void *handle_connections(void *args)
 
     printf("Received request:\n%s\n", buffer);
 
-    HTTP_Request *request = request_constructor(buffer);
+    HTTP_Request request = request_constructor(buffer);
 
-    if (request->Method == GET
-            && !strcmp("/index.html", request->URI)
-            && request->HTTP_version == 1.1
+    if (request.Method == GET
+            && !strcmp("/index.html", request.URI)
+            && request.HTTP_version == 1.1
        ) {
         char body[256];
         const char *message = "womp womp nigga";
@@ -59,8 +59,6 @@ void *handle_connections(void *args)
             return NULL;
         }
     }
-
-    free(request);
 
     close(client_fd);
     return NULL;

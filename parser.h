@@ -1,4 +1,7 @@
-enum Methods {
+#include <stddef.h>
+#include <stdlib.h>
+
+typedef enum {
     GET,
     POST,
     PUT,
@@ -7,25 +10,39 @@ enum Methods {
     PATCH,
     OPTIONS,
     TRACE
-};
+} Methods;
 
-struct Header {
-    int key;
+/*
+POST /api/users HTTP/1.1\r\n
+Host: example.com\r\n
+Content-Type: application/json\r\n
+Content-Length: 18\r\n
+\r\n
+{"name": "Alex"}
+*/
+
+typedef struct {
+    char *key;
     int value;
-};
+} Header;
 
-typedef struct Header Header;
+typedef struct {
+    char *content;
+    size_t content_length;
+    size_t cursor;
+    size_t line;
+    size_t beginning_of_line;
+} Lexer;
 
-struct HTTP_Request {
-    enum Methods Method;
+Lexer Headers_Lexer(char *content, size_t content_length);
+void Headers_Lexer_Next(Lexer *l);
+
+typedef struct HTTP_Request {
+    Methods Method;
     char *URI;
     double HTTP_version;
-    Header User_agent;
-    Header Accept_encoding;
-    Header Content_length;
-    Header Connection;
-};
+    Header *Headers;
+} HTTP_Request;
 
-typedef struct HTTP_Request HTTP_Request;
 
-HTTP_Request *request_constructor(char *request_string);
+HTTP_Request request_constructor(char *request_string);
