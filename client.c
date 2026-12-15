@@ -34,7 +34,7 @@ void *handle_connections(void *args)
 
     if (request.Method == GET
             && !strcmp("/index.html", request.URI)
-            && request.HTTP_version == 1.1
+            && request.HTTP_version >= 1.1 && request.HTTP_version < 1.2
        ) {
         char body[256];
         const char *message = "womp womp nigga";

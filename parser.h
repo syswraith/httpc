@@ -23,7 +23,7 @@ Content-Length: 18\r\n
 
 typedef struct {
     char *key;
-    int value;
+    char *value;
 } Header;
 
 typedef struct {
@@ -34,15 +34,15 @@ typedef struct {
     size_t beginning_of_line;
 } Lexer;
 
-Lexer Headers_Lexer(char *content, size_t content_length);
-void Headers_Lexer_Next(Lexer *l);
 
 typedef struct HTTP_Request {
     Methods Method;
     char *URI;
     double HTTP_version;
-    Header *Headers;
+    Header **Headers;
 } HTTP_Request;
 
 
 HTTP_Request request_constructor(char *request_string);
+Lexer Headers_Lexer(char *content, size_t content_length);
+Header *Headers_Lexer_Next(Lexer *l);
