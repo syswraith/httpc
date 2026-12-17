@@ -1,10 +1,52 @@
-#include <ctype.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
 #include "./parser.h"
+
+/*
+ * free_headers releases an array of parsed headers.
+ *
+ * The array is calloc'd, so any slot past the ones we filled is NULL and is
+ * skipped safely. count is the number of slots that actually hold a Header.
+ */
+static void free_headers(Header **headers, size_t count)
+{
+    if (headers == NULL) {
+        return;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (headers[i] != NULL) {
+            free(headers[i]->key);
+            free(headers[i]->value);
+            free(headers[i]);
+        }
+    }
+
+    free(headers);
+}
+
+/*
+ * request_destructor is the counterpart to request_constructor.
+ *
+ * It frees the URI copy and every header, then clears the fields so calling
+ * it twice cannot double free anything.
+ */
+void request_destructor(HTTP_Request *request)
+{
+    if (request == NULL) {
+        return;
+    }
+
+    free(request->URI);
+    free_headers(request->Headers, request->Header_count);
+
+    request->URI = NULL;
+    request->Headers = NULL;
+    request->Header_count = 0;
+}
 
 HTTP_Request request_constructor(char *request_string)
 {
@@ -68,6 +110,12 @@ HTTP_Request request_constructor(char *request_string)
         }
     }
 
+    /*
+     * Parse each header line into its own Header. The array is calloc'd with
+     * one extra slot, so a short parse leaves NULLs behind. header_count
+     * tracks how many slots are actually filled, which is what cleanup uses.
+     */
+    size_t header_count = 0;
     Header **headers = NULL;
     if (lines > 0) {
         headers = calloc((size_t)lines + 1, sizeof(Header *));
@@ -78,36 +126,53 @@ HTTP_Request request_constructor(char *request_string)
                 if (h == NULL) {
                     break;
                 }
-                headers[i] = h;
-                printf("%s: %s\n", h->key, h->value);
+                headers[header_count] = h;
+                header_count++;
             }
         }
     }
 
-    if (Method != NULL && URI != NULL) {
-        Methods request_method;
-        if (strcmp(Method, "GET") == 0) {
-            request_method = GET;
-        } else if (strcmp(Method, "POST") == 0) {
-            request_method = POST;
-        } else if (strcmp(Method, "PUT") == 0) {
-            request_method = PUT;
-        } else {
-            request_method = HEAD;
-        }
-
-        char *uri_copy = NULL;
-        if (strcmp(URI, "/") == 0) {
-            uri_copy = strdup("/index.html");
-        } else {
-            uri_copy = strdup(URI);
-        }
-
-        request.Method = request_method;
-        request.URI = uri_copy;
-        request.HTTP_version = Version;
-        request.Headers = headers;
+    /*
+     * Without a method and a URI there is nothing to route, so release what
+     * we parsed and hand back the zeroed request. The caller sees URI == NULL
+     * and can answer with 400 Bad Request.
+     */
+    if (Method == NULL || URI == NULL) {
+        free_headers(headers, header_count);
+        free(req_line);
+        return request;
     }
+
+    Methods request_method;
+    if (strcmp(Method, "GET") == 0) {
+        request_method = GET;
+    } else if (strcmp(Method, "POST") == 0) {
+        request_method = POST;
+    } else if (strcmp(Method, "PUT") == 0) {
+        request_method = PUT;
+    } else {
+        request_method = HEAD;
+    }
+
+    /*
+     * Copy the URI exactly as the client sent it. The router owns the mapping
+     * from URL path to file, so rewriting "/" into "/index.html" here would
+     * only hide the "/" route from the router.
+     */
+    char *uri_copy = strdup(URI);
+    if (uri_copy == NULL) {
+        free_headers(headers, header_count);
+        free(req_line);
+        return request;
+    }
+
+    request.Method = request_method;
+    request.URI = uri_copy;
+    request.HTTP_version = Version;
+    request.Headers = headers;
+    request.Header_count = header_count;
+
+    printf("%s %s\n", Method, request.URI);
 
     free(req_line);
     return request;
